@@ -11,12 +11,48 @@ from typing import Iterable
 
 import yaml
 
+try:
+    import tomllib
+except ImportError:
+    import tomli as tomllib  # type: ignore[no-redef]
+
 from textual.app import App, ComposeResult, SystemCommand
 from textual.containers import HorizontalGroup, VerticalGroup, VerticalScroll
 from textual.events import Resize
 from textual.reactive import reactive
 from textual.screen import ModalScreen
 from textual.widgets import Button, Input, Label, Select, Static
+
+# ── Project metadata ─────────────────────────────────────────────────────────
+
+_PYPROJECT_PATH = Path(__file__).resolve().parent / "pyproject.toml"
+
+
+def _load_project_meta() -> dict[str, str]:
+    """Load name, description, version, license, and copyright from pyproject.toml.
+
+    Falls back to ``importlib.metadata`` for name/version/description when the
+    file is unavailable (e.g. installed via pip without source).
+    """
+    meta: dict[str, str] = {}
+    try:
+        data = tomllib.loads(_PYPROJECT_PATH.read_text())
+        proj = data.get("project", {})
+        meta["name"] = proj.get("name", "")
+        meta["version"] = proj.get("version", "")
+        meta["description"] = proj.get("description", "")
+        meta["license"] = proj.get("license", "")
+        meta["copyright"] = data.get("tool", {}).get("sharetime", {}).get("copyright", "")
+    except (FileNotFoundError, KeyError, OSError):
+        # Fallback for installed packages
+        try:
+            meta["name"] = importlib.metadata.metadata("sharetime")["Name"] or "sharetime"
+            meta["version"] = importlib.metadata.version("sharetime")
+            meta["description"] = importlib.metadata.metadata("sharetime")["Summary"] or ""
+        except importlib.metadata.PackageNotFoundError:
+            pass
+    return meta
+
 
 # ── Big-digit patterns (5 wide × 5 tall) ─────────────────────────────────────
 
@@ -984,10 +1020,7 @@ class StatusBar(HorizontalGroup):
     """
 
     def __init__(self) -> None:
-        try:
-            version = importlib.metadata.version("sharetime")
-        except importlib.metadata.PackageNotFoundError:
-            version = "dev"
+        version = _load_project_meta().get("version", "dev")
         super().__init__(id="status-bar")
         self._version = version
 
@@ -998,6 +1031,100 @@ class StatusBar(HorizontalGroup):
     def on_click(self) -> None:
         """Open the command palette when the status bar is clicked."""
         self.app.action_command_palette()
+
+
+# ── About Screen ──────────────────────────────────────────────────────────────
+
+
+class AboutScreen(ModalScreen[None]):
+    """Modal dialog showing app name, description, version, license, and copyright."""
+
+    CSS = """
+    AboutScreen {
+        align: center middle;
+    }
+
+    #about-dialog {
+        width: 60;
+        max-height: 80%;
+        border: round $primary;
+        background: $surface;
+        padding: 1 2;
+    }
+
+    #about-title {
+        width: 100%;
+        text-align: center;
+        text-style: bold;
+        margin-bottom: 1;
+    }
+
+    #about-description {
+        width: 100%;
+        text-align: center;
+        color: $text-muted;
+        margin-bottom: 1;
+    }
+
+    #about-version {
+        width: 100%;
+        text-align: center;
+        text-style: bold;
+        margin-bottom: 1;
+    }
+
+    #about-separator {
+        width: 80%;
+        height: 1;
+        background: $primary-darken-2;
+        margin: 0 10%;
+    }
+
+    #about-license {
+        width: 100%;
+        text-align: center;
+        color: $text-muted;
+        margin-top: 1;
+    }
+
+    #about-copyright {
+        width: 100%;
+        text-align: center;
+        color: $text-muted;
+        margin-bottom: 1;
+    }
+
+    #about-close-btn {
+        margin: 0;
+    }
+    """
+
+    def __init__(self, meta: dict[str, str] | None = None, **kwargs) -> None:
+        super().__init__(**kwargs)
+        self._meta = meta or _load_project_meta()
+
+    def compose(self) -> ComposeResult:
+        name = self._meta.get("name", "ShareTime").title()
+        version = self._meta.get("version", "?")
+        description = self._meta.get("description", "")
+        license_name = self._meta.get("license", "")
+        copyright_notice = self._meta.get("copyright", "")
+
+        with VerticalGroup(id="about-dialog"):
+            yield Label(name, id="about-title")
+            yield Label(description, id="about-description")
+            yield Label(f"v{version}", id="about-version")
+            yield Static(id="about-separator")
+            yield Label(f"License: {license_name}" if license_name else "", id="about-license")
+            yield Label(copyright_notice, id="about-copyright")
+            yield Button("Close", id="about-close-btn", variant="primary")
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "about-close-btn":
+            self.dismiss()
+
+    def key_escape(self) -> None:
+        self.dismiss()
 
 
 # ── Widgets ──────────────────────────────────────────────────────────────────
@@ -1137,6 +1264,11 @@ class ShareTimeApp(App):
             "⏹ Reset Timer",
             "Stop and reset the countdown",
             self._reset,
+        )
+        yield SystemCommand(
+            "ℹ️ About",
+            "App name, version, license, and copyright",
+            self.action_about,
         )
 
     # ── layout ───────────────────────────────────────────────────────────
@@ -1326,6 +1458,12 @@ class ShareTimeApp(App):
             ),
             apply_manage,
         )
+
+    # ── about ────────────────────────────────────────────────────────────
+
+    def action_about(self) -> None:
+        """Open the About screen."""
+        self.push_screen(AboutScreen())
 
     # ── persistence ──────────────────────────────────────────────────────
 
