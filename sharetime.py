@@ -35,16 +35,27 @@ DIGITS: dict[str, list[str]] = {
 
 
 def render_big(text: str) -> str:
-    """Render *text* using the block-digit patterns, 2-col gap between chars."""
-    rows: list[list[str]] = [[], [], [], [], []]
+    """Render *text* using the block-digit patterns, 2-col gap between chars.
+
+    Each pattern row is doubled vertically so digits stretch to fill
+    available screen space.  A 5-row pattern becomes a 10-row display.
+    """
+    base_rows: list[list[str]] = [[], [], [], [], []]
     for idx, ch in enumerate(text):
         pattern = DIGITS.get(ch, [" " * 5] * 5)
-        for r, row in enumerate(rows):
+        for r, row in enumerate(base_rows):
             row.append(pattern[r])
         if idx < len(text) - 1:
-            for row in rows:
+            for row in base_rows:
                 row.append("  ")
-    return "\n".join("".join(r) for r in rows)
+    joined = ["".join(r) for r in base_rows]
+
+    # Double every row for a tall, space-filling display
+    expanded: list[str] = []
+    for row in joined:
+        expanded.append(row)
+        expanded.append(row)
+    return "\n".join(expanded)
 
 
 def fmt_time(seconds: float) -> str:
