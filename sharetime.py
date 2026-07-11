@@ -1076,8 +1076,8 @@ class AboutScreen(ModalScreen[None]):
     #about-separator {
         width: 80%;
         height: 1;
-        background: $primary-darken-2;
-        margin: 0 10%;
+        background: $panel;
+        margin: 0 4;
     }
 
     #about-license {
