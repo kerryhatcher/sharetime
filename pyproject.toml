@@ -10,8 +10,28 @@ dependencies = [
     "pyyaml>=6.0.3",
 ]
 
+[dependency-groups]
+dev = [
+    "commitizen>=4.0",
+]
+
 [tool.setuptools]
 py-modules = ["sharetime"]
+
+[tool.commitizen]
+name = "cz_conventional_commits"
+version = "0.1.0"
+version_provider = "commitizen"
+version_scheme = "pep440"
+version_files = [
+    "pyproject.toml:version",
+]
+tag_format = "$version"
+update_changelog_on_bump = true
+changelog_file = "CHANGELOG.md"
+changelog_incremental = true
+bump_message = "bump: version $current_version → $new_version"
+major_version_zero = true
 
 [tool.uv]
 package = true
