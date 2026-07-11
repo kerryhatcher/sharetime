@@ -19,43 +19,154 @@ from textual.widgets import Button, Input, Label, Select, Static
 # ── Big-digit patterns (5 wide × 5 tall) ─────────────────────────────────────
 
 DIGITS: dict[str, list[str]] = {
-    "0": ["█████", "█   █", "█   █", "█   █", "█████"],
-    "1": ["  █  ", " ██  ", "  █  ", "  █  ", "█████"],
-    "2": ["█████", "    █", "█████", "█    ", "█████"],
-    "3": ["█████", "    █", " ████", "    █", "█████"],
-    "4": ["█   █", "█   █", "█████", "    █", "    █"],
-    "5": ["█████", "█    ", "█████", "    █", "█████"],
-    "6": ["█████", "█    ", "█████", "█   █", "█████"],
-    "7": ["█████", "    █", "   █ ", "  █  ", "  █  "],
-    "8": ["█████", "█   █", "█████", "█   █", "█████"],
-    "9": ["█████", "█   █", "█████", "    █", "█████"],
-    ":": ["     ", "  █  ", "     ", "  █  ", "     "],
-    ".": ["     ", "     ", "     ", "  █  ", "  █  "],
+    # 5 wide × 9 tall — preserves aspect ratio with thick strokes
+    "0": [
+        "█████",
+        "█████",
+        "█   █",
+        "█   █",
+        "█   █",
+        "█   █",
+        "█   █",
+        "█████",
+        "█████",
+    ],
+    "1": [
+        "  █  ",
+        " ██  ",
+        "  █  ",
+        "  █  ",
+        "  █  ",
+        "  █  ",
+        "  █  ",
+        "█████",
+        "█████",
+    ],
+    "2": [
+        "█████",
+        "█████",
+        "    █",
+        "    █",
+        "█████",
+        "█    ",
+        "█    ",
+        "█████",
+        "█████",
+    ],
+    "3": [
+        "█████",
+        "█████",
+        "    █",
+        "    █",
+        " ████",
+        "    █",
+        "    █",
+        "█████",
+        "█████",
+    ],
+    "4": [
+        "█   █",
+        "█   █",
+        "█   █",
+        "█   █",
+        "█████",
+        "█████",
+        "    █",
+        "    █",
+        "    █",
+    ],
+    "5": [
+        "█████",
+        "█████",
+        "█    ",
+        "█    ",
+        "█████",
+        "    █",
+        "    █",
+        "█████",
+        "█████",
+    ],
+    "6": [
+        "█████",
+        "█████",
+        "█    ",
+        "█    ",
+        "█████",
+        "█   █",
+        "█   █",
+        "█████",
+        "█████",
+    ],
+    "7": [
+        "█████",
+        "█████",
+        "    █",
+        "   █ ",
+        "  █  ",
+        "  █  ",
+        "  █  ",
+        "  █  ",
+        "  █  ",
+    ],
+    "8": [
+        "█████",
+        "█████",
+        "█   █",
+        "█   █",
+        "█████",
+        "█████",
+        "█   █",
+        "█████",
+        "█████",
+    ],
+    "9": [
+        "█████",
+        "█████",
+        "█   █",
+        "█   █",
+        "█████",
+        "█████",
+        "    █",
+        "    █",
+        "█████",
+    ],
+    ":": [
+        "     ",
+        "     ",
+        "  █  ",
+        "  █  ",
+        "     ",
+        "  █  ",
+        "  █  ",
+        "     ",
+        "     ",
+    ],
+    ".": [
+        "     ",
+        "     ",
+        "     ",
+        "     ",
+        "     ",
+        "  █  ",
+        "  █  ",
+        "  █  ",
+        "  █  ",
+    ],
 }
 
 
 def render_big(text: str) -> str:
-    """Render *text* using the block-digit patterns, 2-col gap between chars.
-
-    Each pattern row is doubled vertically so digits stretch to fill
-    available screen space.  A 5-row pattern becomes a 10-row display.
-    """
-    base_rows: list[list[str]] = [[], [], [], [], []]
+    """Render *text* using the block-digit patterns, 2-col gap between chars."""
+    pattern_height = 9  # rows per digit pattern
+    rows: list[list[str]] = [[] for _ in range(pattern_height)]
     for idx, ch in enumerate(text):
-        pattern = DIGITS.get(ch, [" " * 5] * 5)
-        for r, row in enumerate(base_rows):
+        pattern = DIGITS.get(ch, [" " * 5] * pattern_height)
+        for r, row in enumerate(rows):
             row.append(pattern[r])
         if idx < len(text) - 1:
-            for row in base_rows:
+            for row in rows:
                 row.append("  ")
-    joined = ["".join(r) for r in base_rows]
-
-    # Double every row for a tall, space-filling display
-    expanded: list[str] = []
-    for row in joined:
-        expanded.append(row)
-        expanded.append(row)
-    return "\n".join(expanded)
+    return "\n".join("".join(r) for r in rows)
 
 
 def fmt_time(seconds: float) -> str:
