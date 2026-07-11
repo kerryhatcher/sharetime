@@ -1,6 +1,6 @@
 [project]
 name = "sharetime"
-version = "0.3.0"
+version = "0.3.1"
 description = "Countdown timer TUI with TTS rotation reminders"
 license = "MIT"
 readme = "README.md"
@@ -24,7 +24,7 @@ py-modules = ["sharetime"]
 
 [tool.commitizen]
 name = "cz_conventional_commits"
-version = "0.3.0"
+version = "0.3.1"
 version_provider = "commitizen"
 version_scheme = "pep440"
 version_files = [
