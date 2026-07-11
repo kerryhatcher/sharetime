@@ -2,6 +2,7 @@
 """ShareTime - Countdown timer TUI with TTS rotation reminders."""
 
 import argparse
+import importlib.metadata
 import subprocess
 import tempfile
 import threading
@@ -216,6 +217,8 @@ DEFAULT_CONFIG: dict = {
     "stations": [],
     "people": [],
     "assignments": {},
+    "timer_state": "stopped",
+    "countdown_remaining": None,
 }
 
 
@@ -245,6 +248,10 @@ def load_config() -> dict:
                             config[key] = [str(p) for p in value]
                         elif key == "assignments" and isinstance(value, dict):
                             config[key] = {str(k): str(v) for k, v in value.items()}
+                        elif key == "timer_state" and isinstance(value, str) and value in ("stopped", "running", "paused"):
+                            config[key] = value
+                        elif key == "countdown_remaining" and (value is None or isinstance(value, (int, float))):
+                            config[key] = float(value) if isinstance(value, (int, float)) else None
         except (yaml.YAMLError, OSError):
             pass  # fall back to defaults
     return config
@@ -264,6 +271,9 @@ def save_config(**kwargs: object) -> None:
             data[key] = val
         # Always write duration so the file is a complete reference
         elif key == "duration":
+            data[key] = val
+        # Always persist timer state so the app can restore on restart
+        elif key in ("timer_state", "countdown_remaining"):
             data[key] = val
         # Only store non-default values for other keys
         elif val != default_val:
@@ -947,8 +957,8 @@ class StationBoard(Static):
 # ── Status Bar ────────────────────────────────────────────────────────────────
 
 
-class StatusBar(Static):
-    """Clickable status bar showing how to open the command palette."""
+class StatusBar(HorizontalGroup):
+    """Clickable status bar showing how to open the command palette and the app version."""
 
     DEFAULT_CSS = """
     StatusBar {
@@ -957,7 +967,6 @@ class StatusBar(Static):
         height: 1;
         background: $primary;
         color: $text;
-        content-align: center middle;
         text-style: bold;
         padding: 0 2;
     }
@@ -966,10 +975,25 @@ class StatusBar(Static):
         color: $text;
         text-style: bold italic;
     }
+    #status-left {
+        width: 1fr;
+    }
+    #status-right {
+        width: auto;
+    }
     """
 
     def __init__(self) -> None:
-        super().__init__("Ctrl+P  ⚙  Settings & Commands", id="status-bar")
+        try:
+            version = importlib.metadata.version("sharetime")
+        except importlib.metadata.PackageNotFoundError:
+            version = "dev"
+        super().__init__(id="status-bar")
+        self._version = version
+
+    def compose(self) -> ComposeResult:
+        yield Label("Ctrl+P  ⚙  Settings & Commands", id="status-left")
+        yield Label(f"v{self._version}", id="status-right")
 
     def on_click(self) -> None:
         """Open the command palette when the status bar is clicked."""
@@ -1128,7 +1152,24 @@ class ShareTimeApp(App):
         yield StatusBar()
 
     def on_mount(self) -> None:
-        self.countdown = self._duration
+        # Restore persisted timer state
+        cfg = load_config()
+        saved_state = cfg.get("timer_state", "stopped")
+        saved_remaining = cfg.get("countdown_remaining", None)
+
+        if saved_state == "paused" and saved_remaining is not None and saved_remaining > 0:
+            # Resume from paused state
+            self.countdown = saved_remaining
+            self.state = "paused"
+        elif saved_state == "running" and saved_remaining is not None and saved_remaining > 0:
+            # Resume from running state (auto-start the timer)
+            self.countdown = saved_remaining
+            self.state = "running"
+            self._interval = self.set_interval(0.1, self._tick)
+        else:
+            # Default: stopped, show full duration
+            self.countdown = self._duration
+            self.state = "stopped"
         self._sync_buttons()
         self._update_board()
 
@@ -1179,6 +1220,8 @@ class ShareTimeApp(App):
         if self._interval:
             self._interval.stop()
             self._interval = None
+        # Persist rotation state on pause
+        self._persist()
 
     def _reset(self) -> None:
         self.state = "stopped"
@@ -1189,6 +1232,8 @@ class ShareTimeApp(App):
             self._restart_timer.stop()
             self._restart_timer = None
         self.countdown = self._duration
+        # Persist current rotation state on reset
+        self._persist()
 
     def _tick(self) -> None:
         self.countdown = round(self.countdown - 0.1, 1)
@@ -1225,6 +1270,8 @@ class ShareTimeApp(App):
         self.assignments = new_assignments
         self._update_board()
         self._persist()
+        # Log rotation for debugging
+        self.log(f"Rotated assignments: {self.assignments}")
 
     # ── settings ─────────────────────────────────────────────────────────
 
@@ -1284,6 +1331,11 @@ class ShareTimeApp(App):
 
     def _persist(self) -> None:
         """Save current state to config file."""
+        # Determine timer state to persist
+        # If running, snapshot the remaining time so we can resume
+        timer_state = self.state
+        countdown_remaining = self.countdown if self.state != "stopped" else None
+
         save_config(
             phrase=self.phrase,
             duration=self._duration,
@@ -1292,7 +1344,13 @@ class ShareTimeApp(App):
             stations=self.stations,
             people=self.people,
             assignments=self.assignments,
+            timer_state=timer_state,
+            countdown_remaining=countdown_remaining,
         )
+
+    def on_unmount(self) -> None:
+        """Persist state when the app is shutting down."""
+        self._persist()
 
 
 # ── CLI entry point ──────────────────────────────────────────────────────────
