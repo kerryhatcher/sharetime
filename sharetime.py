@@ -12,6 +12,7 @@ import yaml
 
 from textual.app import App, ComposeResult, SystemCommand
 from textual.containers import HorizontalGroup, VerticalGroup, VerticalScroll
+from textual.events import Resize
 from textual.reactive import reactive
 from textual.screen import ModalScreen
 from textual.widgets import Button, Input, Label, Select, Static
@@ -155,9 +156,14 @@ DIGITS: dict[str, list[str]] = {
 }
 
 
-def render_big(text: str) -> str:
-    """Render *text* using the block-digit patterns, 2-col gap between chars."""
-    pattern_height = 9  # rows per digit pattern
+def render_big(text: str, scale: int = 1) -> str:
+    """Render *text* using the block-digit patterns.
+
+    *scale* controls how many terminal rows/columns each pattern row/column
+    occupies.  ``scale=1`` gives the native 5-wide × 9-tall patterns;
+    ``scale=2`` doubles every row and column, etc.
+    """
+    pattern_height = 9
     rows: list[list[str]] = [[] for _ in range(pattern_height)]
     for idx, ch in enumerate(text):
         pattern = DIGITS.get(ch, [" " * 5] * pattern_height)
@@ -166,7 +172,25 @@ def render_big(text: str) -> str:
         if idx < len(text) - 1:
             for row in rows:
                 row.append("  ")
-    return "\n".join("".join(r) for r in rows)
+    joined = ["".join(r) for r in rows]
+
+    if scale <= 1:
+        return "\n".join(joined)
+
+    # Scale vertically by repeating each row *scale* times
+    expanded: list[str] = []
+    for row in joined:
+        for _ in range(scale):
+            expanded.append(row)
+
+    # Scale horizontally by doubling each character in each row
+    if scale >= 2:
+        doubled: list[str] = []
+        for row in expanded:
+            doubled.append("".join(ch * scale for ch in row))
+        return "\n".join(doubled)
+
+    return "\n".join(expanded)
 
 
 def fmt_time(seconds: float) -> str:
@@ -956,7 +980,7 @@ class StatusBar(Static):
 
 
 class BigClock(Label):
-    """Large block-digit countdown display that keeps a fixed aspect ratio."""
+    """Large block-digit countdown display that scales to fill available space."""
 
     DEFAULT_CSS = """
     BigClock {
@@ -969,9 +993,34 @@ class BigClock(Label):
     """
 
     time_remaining: reactive[float] = reactive(10.0)
+    _last_scale: reactive[int] = reactive(1)
+
+    def on_resize(self, event: Resize) -> None:
+        """Re-render when the widget is resized."""
+        self._refresh_display()
+
+    def _refresh_display(self) -> None:
+        """Calculate the best scale factor and re-render."""
+        # Determine available space for the clock content
+        # The time string is always M:SS.T (7 chars) at native scale
+        native_rows = 9
+        native_cols = 7 * 5 + 6 * 2  # 7 chars × 5 wide + 6 gaps × 2 wide = 47
+
+        available_rows = max(self.size.height, 1)
+        available_cols = max(self.size.width, 1)
+
+        # Calculate the maximum integer scale that fits
+        row_scale = available_rows // native_rows
+        col_scale = available_cols // native_cols
+        scale = max(1, min(row_scale, col_scale))
+
+        if scale != self._last_scale:
+            self._last_scale = scale
+
+        self.update(render_big(fmt_time(self.time_remaining), scale=scale))
 
     def watch_time_remaining(self, value: float) -> None:
-        self.update(render_big(fmt_time(value)))
+        self._refresh_display()
 
 
 class ShareTimeApp(App):
